@@ -17,7 +17,7 @@ export const API_URL =
   window.env?.API_URL ??
   vite.VITE_API_URL ??
   cra.REACT_APP_API_URL ??
-  "http://localhost:7071";
+  "http://localhost:5092";
 export const SERVICE =
   window.env?.SERVICE ?? vite.VITE_SERVICE ?? cra.REACT_APP_SERVICE ?? "dev";
 export const SENTRY_DSN =
