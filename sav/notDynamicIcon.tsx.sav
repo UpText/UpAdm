@@ -1,0 +1,70 @@
+// DynamicIcon.tsx
+import React, { lazy, Suspense, useMemo } from "react";
+import type { SvgIconProps } from "@mui/material/SvgIcon";
+import HelpOutlineIcon from "@mui/icons-material/HelpOutline"; // fallback
+
+// Normalize incoming names like "shopping-cart", "shopping_cart", "shopping cart" → "ShoppingCart"
+const toPascalCase = (raw: string) =>
+  raw
+    .trim()
+    .replace(/[-_\s]+/g, " ")
+    .replace(/\b\w/g, (c) => c.toUpperCase())
+    .replace(/\s+/g, "");
+
+// Cache the import promises so each icon chunk is only requested once
+const moduleCache = new Map<
+  string,
+  Promise<{ default: React.ComponentType<SvgIconProps> }>
+>();
+
+function loadMuiIcon(name: string) {
+  const key = toPascalCase(name);
+  if (!moduleCache.has(key)) {
+    // IMPORTANT: keep the template string exactly like this so bundlers (Vite/Webpack) can split per icon
+    moduleCache.set(key, import(`@mui/icons-material/${key}`));
+  }
+  return moduleCache.get(key)!;
+}
+
+// A React component that lazy-loads the icon by name
+export const DynamicIcon: React.FC<{ name?: string } & SvgIconProps> = ({
+  name,
+  ...props
+}) => {
+  const key = toPascalCase(name || "");
+  const LazyIcon = useMemo(() => {
+    if (!name) return null;
+    return lazy(async () => {
+      try {
+        return await loadMuiIcon(key);
+      } catch {
+        // Unknown icon → fall back
+        return { default: HelpOutlineIcon };
+      }
+    });
+  }, [key, name]);
+
+  if (!name) return <HelpOutlineIcon {...props} />;
+
+  return (
+    <Suspense fallback={<HelpOutlineIcon {...props} />}>
+      {LazyIcon ? <LazyIcon {...props} /> : <HelpOutlineIcon {...props} />}
+    </Suspense>
+  );
+};
+
+// Factory for places that need a Component (not an element), e.g. <Resource icon={...}>
+export const dynamicIconFactory = (name: string) => {
+  const IconComponent = (props: SvgIconProps) => (
+    <DynamicIcon name={name} {...props} />
+  );
+  IconComponent.displayName = `DynamicIconFactory(${toPascalCase(name)})`;
+  return IconComponent;
+};
+
+// Optional: prefetch a set of icons (e.g., common menu icons) at app start
+export function prefetchIcons(names: string[]) {
+  names.forEach((n) => {
+    loadMuiIcon(toPascalCase(n)).catch(() => void 0);
+  });
+}

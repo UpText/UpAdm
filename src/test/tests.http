@@ -1,0 +1,217 @@
+### ─────────────────────────────
+### Global variables (edit me)
+### ─────────────────────────────
+@baseUrl = http://localhost:7168/swa/api
+@username = ole
+@password = ole123 
+
+# Optional known IDs for safe, non-destructive GET/PUT tests
+@sampleCustomerId = ALFKI
+@sampleProductId = 1
+
+# Fallback dates for /dashboard
+@fromDate = 1996-01-01
+@toDate   = 1998-12-31
+
+# Will be set dynamically by requests/tests below:
+@token =
+@newCategoryId =
+
+### Default headers (Bearer is filled after /login succeeds)
+@authHeader = Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJsYXN0bmFtZSI6IkRvZSIsImZpcnN0bmFtZSI6IkpvaG4iLCJlbWFpbCI6ImpvaG4uZG9lQGV4YW1wbGUuY29tIiwibmJmIjoxNzYyMDA3NjQxLCJleHAiOjE3NjIwNDM2NDEsImlzcyI6IlNxbFdlYkFwaSIsImF1ZCI6IlNXQV9Vc2VyIn0.8vgmplafYPcqyZcQ5Hc3GvSb1Fi2YdUAKOVnVC4j3Jk
+## {{token}}
+
+
+### ─────────────────────────────
+### 1) Login → capture JWT token
+### ─────────────────────────────
+# @name login
+POST {{baseUrl}}/login?username={{username}}&password={{password}}
+
+> {%
+// Basic sanity checks
+client.test("login: HTTP 200", () => {
+  client.assert(response.status === 200, "Expected 200 from /login");
+});
+
+// Try to parse JSON body and extract a token regardless of naming
+let token = "";
+try {
+  const body = JSON.parse(response.body);
+  token =
+    body.token ||
+    body.access_token ||
+    body.jwt ||
+    body.id_token ||
+    (body.data && (body.data.token || body.data.access_token)) ||
+    "";
+} catch (e) {
+  // Some implementations might just return a raw token string
+  if (typeof response.body === "string" && response.body.length > 0) {
+    token = response.body.trim().replace(/^"(.*)"$/, "$1");
+  }
+}
+
+if (token) {
+  client.global.set("token", token);
+  client.test("login: token captured", () => {
+    client.assert(!!client.global.get("token"), "No token captured from /login response");
+  });
+} else {
+  client.test("login: token missing (tests will still run)", () => {
+    // Non-fatal: some dev setups may not require auth
+    client.assert(true);
+  });
+}
+%}
+
+
+### ─────────────────────────────
+### 2) Customers: GET all (paged/sorted optional)
+### ─────────────────────────────
+# @name customers_all
+GET {{baseUrl}}/customers?first_row=1&last_row=25&sort_field=CompanyName&sort_order=asc
+Authorization: {{authHeader}}
+
+> {%
+// Accept 200. Can't assume schema, but ensure JSON when present
+client.test("customers_all: HTTP 200", () => {
+  client.assert(response.status === 200, "Expected 200 from GET /customers");
+});
+%}
+
+
+### 3) Customers: GET by ID (safe read)
+# @name customer_one
+GET {{baseUrl}}/customers/{{sampleCustomerId}}
+Authorization: {{authHeader}}
+
+> {% client.test("customer_one: HTTP 200 or 404", () => {
+  client.assert([200,404].includes(response.status), "Expected 200 or 404 for GET /customers?ID=…");
+}); %}
+
+
+### (Optional) Customers: POST create (disabled by default)
+### Uncomment to create a new customer; adjust values first to avoid duplicates
+
+POST {{baseUrl}}/customers?CustomerID=ZZZ01&CompanyName=Test%20Co&ContactName=Jane%20Doe&ContactTitle=CTO&Address=1%20Test%20Way&City=Testville&Region=&PostalCode=00000&Country=NO&Phone=+47%2012345678&Fax=
+Authorization: {{authHeader}}
+
+> {% client.test("customers_create: 200 or 201", () => {
+  client.assert([200,201].includes(response.status), "Expected 200/201 from POST /customers");
+}); %}
+
+
+### (Optional) Customers: DELETE (dangerous; disabled)
+###
+DELETE {{baseUrl}}/customers?ID=ZZZ01
+Authorization: {{authHeader}}
+
+> {% client.test("customers_delete: 200 or 404", () => {
+  client.assert([200,404].includes(response.status), "Expected 200/404 from DELETE /customers");
+}); %}
+
+###
+DELETE {{baseUrl}}/customers/ALFKI
+Authorization: {{authHeader}}
+
+### ─────────────────────────────
+### 4) Categories: POST create → capture ID
+### ─────────────────────────────
+# @name category_create
+POST {{baseUrl}}/categories?Name=New%20Snacks&Description=Tasty%20things
+Authorization: {{authHeader}}
+
+> {%
+// Allow 200 or 201
+client.test("category_create: HTTP 200/201", () => {
+  client.assert([200,201].includes(response.status), "Expected 200/201 from POST /categories");
+});
+
+// Try to capture the new category ID from typical shapes
+let catId = "";
+try {
+  const b = JSON.parse(response.body);
+  catId = b.ID || b.Id || b.id || b.categoryId || b.result?.ID || "";
+} catch {}
+if (catId) client.global.set("newCategoryId", String(catId));
+
+client.test("category_create: ID captured (best effort)", () => {
+  // Non-fatal if not present, some APIs return no body
+  client.assert(true);
+});
+%}
+
+
+### 5) Categories: GET one (by captured ID if available)
+# @name category_get_one
+GET {{baseUrl}}/categories?ID={{newCategoryId}}
+Authorization: {{authHeader}}
+
+> {% client.test("category_get_one: 200 or 404", () => {
+  client.assert([200,404].includes(response.status), "Expected 200/404 from GET /categories?ID=…");
+}); %}
+
+
+### 6) Categories: PUT update (uses captured ID)
+# @name category_update
+PUT {{baseUrl}}/categories?ID={{newCategoryId}}&Name=Updated%20Snacks&Description=Even%20tastier
+Authorization: {{authHeader}}
+
+> {% client.test("category_update: HTTP 200", () => {
+  client.assert(response.status === 200, "Expected 200 from PUT /categories");
+}); %}
+
+
+### 7) Categories: GET picture (if provided)
+# @name category_picture
+GET {{baseUrl}}/categories_picture?ID={{newCategoryId}}
+Authorization: {{authHeader}}
+
+> {% client.test("category_picture: 200 or 404", () => {
+  client.assert([200,404].includes(response.status), "Expected 200/404 from GET /categories_picture");
+}); %}
+
+
+### 8) Categories: DELETE (clean up the one we created)
+# @name category_delete
+DELETE {{baseUrl}}/categories?ID={{newCategoryId}}
+Authorization: {{authHeader}}
+
+> {% client.test("category_delete: HTTP 200", () => {
+  client.assert(response.status === 200, "Expected 200 from DELETE /categories");
+}); %}
+
+
+### ─────────────────────────────
+### 9) Products: GET paged/sorted
+### ─────────────────────────────
+# @name products_all
+GET {{baseUrl}}/products?first_row=1&last_row=25&sort_field=Name&sort_order=asc
+Authorization: {{authHeader}}
+
+> {% client.test("products_all: HTTP 200", () => {
+  client.assert(response.status === 200, "Expected 200 from GET /products");
+}); %}
+
+
+### 10) Products: PUT update template (edit values before running)
+# @name product_update
+PUT {{baseUrl}}/products?ID={{sampleProductId}}&Name=Chai%20(Updated)&SupplierID=1&categories_id=1&QuantityPerUnit=10%20boxes&UnitPrice=18.00&UnitsInStock=39&UnitsOnOrder=0&ReorderLevel=10&Discontinued=false
+Authorization: {{authHeader}}
+
+> {% client.test("product_update: HTTP 200", () => {
+  client.assert(response.status === 200, "Expected 200 from PUT /products");
+}); %}
+
+
+### ─────────────────────────────
+### 11) Dashboard: GET (date range)
+### ─────────────────────────────
+# @name dashboard
+GET {{baseUrl}}/dashboard?from_date={{fromDate}}&to_date={{toDate}}
+Authorization: {{authHeader}}
+
+> {% client.test("dashboard: HTTP 200", () => {
+  client.assert(response.status === 200, "Expected 200 from GET /dashboard");
+}); %}

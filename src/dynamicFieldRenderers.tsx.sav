@@ -1,0 +1,56 @@
+// dynamicFieldRenderers.tsx
+import {
+  TextField,
+  NumberField,
+  DateField,
+  BooleanField,
+  TextInput,
+  NumberInput,
+  DateInput,
+  BooleanInput,
+  ReferenceInput,
+} from "react-admin";
+
+export const renderField = (field: any) => {
+  switch (field.type) {
+    case "string":
+      return <TextField source={field.source} key={field.source} />;
+    case "number":
+      return <NumberField source={field.source} key={field.source} />;
+    case "date":
+      return <DateField source={field.source} key={field.source} />;
+    case "boolean":
+      return <BooleanField source={field.source} key={field.source} />;
+    default:
+      return null;
+  }
+};
+
+export const renderInput = (field: any) => {
+  if (field.source == "id") return null;
+  var ic;
+  if (field.source.endsWith("Id", ic)) {
+    var refResource = field.source.substring(0, field.source.substring(0,ic));
+    return (
+      <ReferenceInput
+        source={field.source}
+        reference={refResource}
+        key={field.source}
+        label={refResouce}
+      >
+    </ReferenceInput>
+    );
+  };
+  switch (field.type) {
+    case "string":
+      return <TextInput source={field.source} key={field.source} />;
+    case "number":
+      return <NumberInput source={field.source} key={field.source} />;
+    case "date":
+      return <DateInput source={field.source} key={field.source} />;
+    case "boolean":
+      return <BooleanInput source={field.source} key={field.source} />;
+    default:
+      return null;
+  }
+};
